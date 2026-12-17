@@ -1,5 +1,6 @@
-# Deploys RackTrack to the VPS on every push to main (replaces Vercel's auto-deploy).
-# Needs these repository secrets (Settings > Secrets and variables > Actions):
+# Builds RackTrack on GitHub and ships it to the VPS on every push to main (replaces Vercel's auto-deploy).
+# The VPS only unpacks and restarts (deploy/deploy-racktrack.sh), so a 1 GB server never runs a build.
+# Repository secrets (Settings > Secrets and variables > Actions):
 #   VPS_HOST         the server's IP or host name
 #   VPS_SSH_KEY      private key whose public half is in /home/deploy/.ssh/authorized_keys
 #   VPS_KNOWN_HOSTS  output of: ssh-keyscan -t ed25519 <VPS_HOST>   (pins the server key)
@@ -16,16 +17,38 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      HOST: ${{ secrets.VPS_HOST }}
     steps:
-      - name: Deploy over SSH
+      - name: Skip until the VPS is configured
+        if: env.HOST == ''
+        run: echo "VPS_HOST is not set yet, skipping the deploy."
+      - uses: actions/checkout@v4
+        if: env.HOST != ''
+      - uses: actions/setup-node@v4
+        if: env.HOST != ''
+        with:
+          node-version: 20
+          cache: npm
+      - name: Build
+        if: env.HOST != ''
+        run: |
+          npm ci
+          npm run build
+          cp -r .next/static .next/standalone/.next/static
+          if [ -d public ]; then cp -r public .next/standalone/public; fi
+          tar -czf release.tgz -C .next/standalone .
+      - name: Ship and switch
+        if: env.HOST != ''
         env:
-          HOST: ${{ secrets.VPS_HOST }}
           KEY: ${{ secrets.VPS_SSH_KEY }}
           KNOWN: ${{ secrets.VPS_KNOWN_HOSTS }}
         run: |
-          if [ -z "$HOST" ]; then echo "VPS_HOST is not set yet, skipping the deploy."; exit 0; fi
           if [ -z "$KNOWN" ]; then echo "Set VPS_KNOWN_HOSTS (ssh-keyscan -t ed25519 $HOST) so the server key is checked."; exit 1; fi
           install -d -m 700 ~/.ssh
           printf '%s\n' "$KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
           printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
-          ssh -i ~/.ssh/id_deploy -o BatchMode=yes -o StrictHostKeyChecking=yes "deploy@$HOST" sudo /usr/local/bin/deploy-racktrack
+          SSH="ssh -i ~/.ssh/id_deploy -o BatchMode=yes -o StrictHostKeyChecking=yes"
+          TGZ="/tmp/racktrack-${GITHUB_SHA::7}.tgz"
+          scp -i ~/.ssh/id_deploy -o BatchMode=yes -o StrictHostKeyChecking=yes release.tgz "deploy@$HOST:$TGZ"
+          $SSH "deploy@$HOST" sudo /usr/local/bin/deploy-racktrack "$TGZ"

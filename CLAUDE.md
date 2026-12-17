@@ -14,7 +14,11 @@ Live at https://racktrack.online. Owner: Naufal (CKI).
 - Drizzle ORM + Neon Postgres (`@neondatabase/serverless`, neon-http, lazy `getDb()`)
 - zod 4 for validation (shared by server actions and the seed script)
 - Fonts: self-hosted `@fontsource` IBM Plex Mono + Sans (do NOT use `next/font/google`; it broke the Vercel build)
-- Deploy: Vercel (auto-deploys on push to `main`). DNS on Hostinger.
+- Deploy: DewaVPS (103.185.39.73, Ubuntu 24.04, 1 CPU / 1 GB + 2 GB swap). Push to `main` → GitHub Actions builds the
+  Next.js standalone output and ships it (`.github/workflows/deploy-vps.yml`); the server only unpacks + restarts
+  (`/usr/local/bin/deploy-racktrack`, keeps 3 releases, rolls back if :3000 doesn't answer). Server kit in `deploy/`
+  (systemd `racktrack` + `racktrack-digest.timer` 07:00 WIB, nginx, env in `/etc/racktrack.env`). SSH: `~/.ssh/racktrack_vps`
+  as root or deploy; key-only. DNS on Hostinger. Vercel is no longer used.
 
 ## Commands
 - `npm run dev`: local dev at http://localhost:3000
